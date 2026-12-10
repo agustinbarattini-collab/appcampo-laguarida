@@ -483,6 +483,10 @@ function migrarOrdenColumnas(sheetCfg) {
     headerActual.forEach(function (h, i) { obj[h] = fila[i]; });
     return nuevoOrden.map(function (h) { return obj[h] !== undefined ? obj[h] : ""; });
   });
+  // Los desplegables quedan atados a la posición vieja de cada columna y
+  // rechazan la escritura a mitad de camino (la pestaña ya vaciada): se
+  // quitan antes de tocar los datos y setup() los vuelve a armar.
+  sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns()).clearDataValidations();
   sheet.clearContents();
   sheet.getRange(1, 1, 1, nuevoOrden.length).setValues([nuevoOrden]);
   if (filasNuevas.length > 0) {
