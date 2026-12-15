@@ -1,4 +1,4 @@
-const CACHE_NAME = "appcampo-laguarida-v32";
+const CACHE_NAME = "appcampo-laguarida-v33";
 const APP_SHELL = [
   "./",
   "./index.html",
