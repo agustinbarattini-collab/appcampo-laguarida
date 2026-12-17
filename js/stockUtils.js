@@ -18,6 +18,77 @@ function agruparSilosPorNombreCultivo(silos) {
   return [...grupos.values()];
 }
 
+// Grano de un cultivo sin la época de siembra: en una bolsa, "Soja 1era" y
+// "Soja 2da" son lo mismo (soja).
+function nombreGrano(cultivo) {
+  return String(cultivo || "")
+    .replace(/\s+(de\s+)?(1era|1ra|1°|primera|2da|2°|segunda|tard[ií]o|temprano)(?![a-záéíóú])/gi, "")
+    .trim();
+}
+
+function claveGrano(cultivo) {
+  return nombreGrano(cultivo).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+// Lotes terminados: una carga marcada como "última carga del lote" lo finaliza
+// para su campaña y cultivo. Todo sale de las cargas (columna lotesFinalizados):
+// si se corrige o se elimina esa carga, el lote vuelve a quedar habilitado.
+const textoClave = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+
+function nombresFinalizados(carga) {
+  return String(carga.lotesFinalizados || "").split(",").map((n) => n.trim()).filter(Boolean);
+}
+
+// El cultivo de un plan está terminado si se finalizó con ese mismo nombre, o con
+// el mismo grano ("Soja" por "Soja 2da") cuando el lote tiene un solo plan de ese grano.
+function planTerminado(cultivoPlan, finalizados, cultivosDelPlan) {
+  return finalizados.some(
+    (f) =>
+      textoClave(f) === textoClave(cultivoPlan) ||
+      (claveGrano(f) === claveGrano(cultivoPlan) && cultivosDelPlan.filter((c) => claveGrano(c) === claveGrano(cultivoPlan)).length === 1)
+  );
+}
+
+// finalizados: cultivos terminados de ese lote en esa campaña. pendientes: planes
+// sin terminar. completo: no queda nada para cargar (se saca de la lista).
+function estadoCosechaLote(lote, campaniaId, cargas, planes) {
+  const finalizados = [
+    ...new Set(
+      cargas
+        .filter((c) => c.campaniaId === campaniaId && nombresFinalizados(c).some((n) => textoClave(n) === textoClave(lote.nombre)))
+        .map((c) => c.cultivo || "")
+    ),
+  ];
+  const delLote = planes.filter((p) => p.loteId === lote.id && p.campaniaId === campaniaId);
+  const cultivos = delLote.map((p) => p.cultivo);
+  const pendientes = delLote.filter((p) => !planTerminado(p.cultivo, finalizados, cultivos));
+  return { finalizados, pendientes, completo: finalizados.length > 0 && pendientes.length === 0 };
+}
+
+// Total que salió de un lote en una campaña, de un grano (a camión o a silo bolsa).
+function totalCosechadoLote(nombre, campaniaId, cultivo, cargas) {
+  let kg = 0;
+  let viajes = 0;
+  for (const c of cargas) {
+    if (c.campaniaId !== campaniaId || claveGrano(c.cultivo) !== claveGrano(cultivo)) continue;
+    const kg2 = c.kgOrigen2 || 0;
+    const kg3 = c.kgOrigen3 || 0;
+    for (const [tipo, n, k] of [
+      [c.origenTipo, c.origenNombre, (c.kgNeto || 0) - kg2 - kg3],
+      [c.origen2Tipo, c.origen2Nombre, kg2],
+      [c.origen3Tipo, c.origen3Nombre, kg3],
+    ]) {
+      if (tipo === "lote" && textoClave(n) === textoClave(nombre)) {
+        kg += k;
+        viajes++;
+      }
+    }
+  }
+  return { kg: Math.round(kg * 100) / 100, viajes };
+}
+
+// Stock de cada silo bolsa = kg iniciales cargados en la planilla (Maestros -
+// Silos Bolsa) + entradas desde lote cargadas en la app − camiones que salieron.
 async function getSilosBolsaConStock() {
   const [silos, cargas, ajustes] = await Promise.all([
     dbGetAll("silosBolsa"),
@@ -35,7 +106,9 @@ async function getSilosBolsaConStock() {
     const representante = miembros.find((m) => m.id === idRepresentante);
 
     let usado = 0;
+    let entradas = 0;
     for (const c of cargas) {
+      if (c.destinoTipo === "silo" && ids.includes(c.destinoId)) entradas += c.kgNeto || 0;
       const kgOrigen2 = c.kgOrigen2 || 0;
       const kgOrigen3 = c.kgOrigen3 || 0;
       const kgOrigen1 = (c.kgNeto || 0) - kgOrigen2 - kgOrigen3;
@@ -44,7 +117,12 @@ async function getSilosBolsaConStock() {
       if (c.origen3Tipo === "silo" && ids.includes(c.origen3Id)) usado += kgOrigen3;
     }
 
-    const kgTotalInicial = miembros.reduce((sum, m) => sum + (m.kgTotalInicial || 0), 0);
+    const kgMaestro = miembros.reduce((sum, m) => sum + (m.kgTotalInicial || 0), 0);
+    // Total que entró a la bolsa (lo de la planilla más lo cargado desde la app).
+    const kgTotalInicial = Math.round((kgMaestro + entradas) * 100) / 100;
+    // Silo creado desde la app que se quedó sin ningún movimiento (se borró o se
+    // corrigió su única entrada): no se muestra.
+    if (!kgTotalInicial && !usado && miembros.every((m) => m.origenApp)) return null;
     // Un silo finalizado queda en 0 aunque el cálculo teórico diera otro número
     // (la diferencia real ya quedó registrada como ajuste al finalizarlo).
     // "finalizado" en el propio maestro es un flag LOCAL nada más (la pestaña
@@ -71,13 +149,15 @@ async function getSilosBolsaConStock() {
     return {
       ...representante,
       id: idRepresentante,
+      ids,
       kgTotalInicial,
+      kgEntradas: entradas,
       kgUsado: usado,
       kgResidual,
       finalizado,
       cantidadMiembros: miembros.length,
     };
-  });
+  }).filter(Boolean);
 }
 
 // Stock total de grano embolsado por cultivo, sumando todos los silos bolsa
@@ -104,7 +184,8 @@ async function getStockGranosPorCampania() {
   for (const s of silos) {
     if (s.kgResidual <= 0) continue;
     const campania = (s.campaniaNombre || "").trim();
-    const cultivo = s.cultivo?.trim() || "Sin cultivo";
+    // En la bolsa "Soja 1ra", "Soja 2da" y "Soja" son el mismo grano: van en una sola etiqueta.
+    const cultivo = nombreGrano(s.cultivo) || "Sin cultivo";
     if (!porCampania.has(campania)) porCampania.set(campania, {});
     const cultivos = porCampania.get(campania);
     cultivos[cultivo] = (cultivos[cultivo] || 0) + s.kgResidual;
@@ -325,6 +406,11 @@ async function getOrdenesConEstado() {
 
 export {
   getSilosBolsaConStock,
+  nombreGrano,
+  claveGrano,
+  nombresFinalizados,
+  estadoCosechaLote,
+  totalCosechadoLote,
   agruparSilosPorNombreCultivo,
   getStockGranosPorCultivo,
   getStockGranosPorCampania,
