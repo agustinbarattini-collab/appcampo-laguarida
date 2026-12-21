@@ -4,6 +4,7 @@ import { aplicacionesFitosanitariosView } from "./aplicacionesFitosanitarios.js"
 import { siembraView } from "./siembra.js";
 import { ordenesTrabajoView } from "./ordenesTrabajo.js";
 import { maestrosHubView } from "./maestrosHub.js";
+import { reportesView } from "./reportes.js";
 import { APP_CONFIG } from "./config.js";
 import { syncAll, pullAll, importarMaestros, contarPendientes } from "./sync.js";
 import { borrarTodoLocal } from "./db.js";
@@ -15,6 +16,8 @@ const routes = {
   siembra: { view: siembraView, label: "Siembra" },
   ordenes: { view: ordenesTrabajoView, label: "Órdenes" },
   maestros: { view: maestrosHubView, label: "Maestros" },
+  // Solo con acceso completo: no figura en ningún rol (ver ROLES más abajo).
+  reportes: { view: reportesView, label: "Reporte" },
 };
 
 // Links por rol: cada uno oculta las pestañas que no le corresponden y abre
@@ -195,6 +198,7 @@ async function router() {
 
     const route = routes[mainKey] || routes.carga;
     tabLinks.forEach((a) => a.classList.toggle("active", a.dataset.route === mainKey));
+    main.classList.toggle("ancho", mainKey === "reportes");
     await route.view.render(main, subKey);
     updateSyncStatus();
   } finally {
