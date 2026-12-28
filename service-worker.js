@@ -1,10 +1,11 @@
-const CACHE_NAME = "appcampo-laguarida-v39";
+const CACHE_NAME = "appcampo-laguarida-v40";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.json",
   "./css/styles.css",
   "./js/config.js",
+  "./js/clave.js",
   "./js/db.js",
   "./js/app.js",
   "./js/sync.js",

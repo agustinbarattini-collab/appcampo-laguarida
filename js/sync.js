@@ -1,5 +1,6 @@
 import { dbGetAll, dbGet, dbPut, dbDelete, uid } from "./db.js";
 import { APP_CONFIG } from "./config.js";
+import { exigirClave, revisarRespuesta } from "./clave.js";
 import { STORE_CAMBIOS, listarCambios, quitarCambio, claveDe } from "./cambios.js";
 import { nombreGrano, claveGrano } from "./stockUtils.js";
 
@@ -152,17 +153,19 @@ async function contarPendientes() {
 }
 
 async function llamarBackend(body) {
+  const clave = exigirClave();
   const res = await fetch(APP_CONFIG.sheetsWebAppUrl, {
     method: "POST",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ token: APP_CONFIG.sheetsSyncToken, ...body }),
+    body: JSON.stringify({ token: clave, ...body }),
   });
-  return res.json();
+  return revisarRespuesta(await res.json(), clave);
 }
 
 // Texto claro de por qué falló una llamada a la planilla (para mostrarlo en pantalla).
 function describirErrorDeRed(err) {
   const detalle = err && (err.message || err.name) ? ` [${err.name || "Error"}: ${err.message || ""}]` : "";
+  if (err && err.name === "ClaveError") return err.message;
   if (err && err.name === "AbortError") return "la planilla tardó demasiado en responder (probá con mejor señal)";
   if (typeof navigator !== "undefined" && navigator.onLine === false) return "el celular no tiene internet en este momento";
   if (err instanceof SyntaxError) return "la planilla respondió algo inesperado (no es una respuesta válida)" + detalle;
