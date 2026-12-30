@@ -129,6 +129,28 @@ const ordenesTrabajoView = {
   },
 };
 
+// El script de Salida OT manda el cultivo y el subcultivo dentro de observaciones, con
+// rótulo ("Cultivo: S2 · Subcultivo: S2 enlist · resto"): acá se separan para mostrarlos en
+// su propio renglón. Las órdenes sin esos rótulos muestran la observación tal cual.
+function separarCultivo(observaciones) {
+  const out = { cultivo: "", subcultivo: "", resto: "" };
+  const resto = [];
+  for (const parte of String(observaciones || "").split(" · ")) {
+    const m = parte.match(/^\s*(cultivo|subcultivo):\s*(.+)$/i);
+    if (m && !out[m[1].toLowerCase()]) out[m[1].toLowerCase()] = m[2].trim();
+    else if (parte.trim()) resto.push(parte);
+  }
+  out.resto = resto.join(" · ");
+  return out;
+}
+
+function renglonesCultivo(o) {
+  const { cultivo, subcultivo, resto } = separarCultivo(o.observaciones);
+  const cultivoTxt = [cultivo && `Cultivo: <strong>${cultivo}</strong>`, subcultivo && `Subcultivo: <strong>${subcultivo}</strong>`].filter(Boolean).join(" · ");
+  return `${cultivoTxt ? `<div>${cultivoTxt}</div>` : ""}
+      ${resto ? `<div class="muted">Observaciones: ${resto}</div>` : ""}`;
+}
+
 function tablaProductos(o) {
   const filasProductos = o.comparacionProductos.length
     ? o.comparacionProductos
@@ -166,7 +188,7 @@ function renderListado(lista, titulo, ordenes, hayFiltro, mensajeVacioConFiltro,
     row.innerHTML = `
       <div><strong>${o.nombre}</strong></div>
       <div class="muted">Lote${o.lotes.length > 1 ? "s" : ""}: ${lotesTxt} · ${o.has} ha</div>
-      ${o.observaciones ? `<div class="muted">Observaciones: ${o.observaciones}</div>` : ""}
+      ${renglonesCultivo(o)}
       <div class="muted">Fecha: ${formatearFechaCorta(o.fechaAsignacion)}${o.fechaLimite ? " – " + formatearFechaCorta(o.fechaLimite) : ""}</div>
       <div data-contratista></div>
       ${tablaProductos(o)}
@@ -214,7 +236,7 @@ function renderListadoRealizadas(lista, ordenes, hayFiltro) {
       <summary>${lotesTxt} — ${formatearFechaCorta(o.fechaRealizada || o.fechaAsignacion)}</summary>
       <div style="padding-top:8px;">
         <div><strong>${o.nombre}</strong></div>
-        ${o.observaciones ? `<div class="muted">Observaciones: ${o.observaciones}</div>` : ""}
+        ${renglonesCultivo(o)}
         <div class="muted">Fecha: ${formatearFechaCorta(o.fechaAsignacion)}${o.fechaLimite ? " – " + formatearFechaCorta(o.fechaLimite) : ""}</div>
         ${o.fechaRealizada ? `<div class="muted">Realizada: ${formatearFechaCorta(o.fechaRealizada)}</div>` : ""}
         <div class="muted">Has realizadas: ${o.hasAplicadas} ha</div>
